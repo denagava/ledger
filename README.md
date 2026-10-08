@@ -7,11 +7,11 @@
 
 ## Статус
 
-Есть схема и доменная модель. Транспорта и хранилища пока нет.
+Есть схема, доменная модель и транспорт. Хранилища пока нет: `domain.Ledger` не реализован.
 
 - [x] схема и инварианты
 - [x] доменная модель
-- [ ] gRPC + grpc-gateway
+- [x] gRPC + grpc-gateway
 - [ ] конкурентные переводы без овердрафта
 - [ ] transactional outbox
 - [ ] интеграционные тесты на testcontainers
@@ -30,6 +30,40 @@ make migrate-up
 ```sh
 go test ./internal/...
 ```
+
+## API
+
+Контракт в [api/proto/ledger/v1/ledger.proto](api/proto/ledger/v1/ledger.proto),
+сгенерированный код лежит в репозитории (`make generate` его пересобирает).
+
+| RPC | REST |
+|---|---|
+| `CreateTransfer` | `POST /v1/transfers` |
+| `GetTransaction` | `GET /v1/transactions/{transaction_id}` |
+| `GetBalance` | `GET /v1/accounts/{account_id}/balances/{currency}` |
+| `ListEntries` | `GET /v1/accounts/{account_id}/entries` |
+
+`Idempotency-Key` обязателен на `POST` и едет заголовком (в gRPC — метаданными
+с тем же именем). Без него запрос отклоняется.
+
+Сумма на проводе — минорные единицы; `int64` в JSON сериализуется строкой.
+`exponent` и `formatted` сервер заполняет сам, а на входе отвергает: клиент,
+прислaвший `formatted`, скорее всего имел в виду мажорные единицы, и угадывать
+тут нельзя.
+
+```json
+{
+  "amount": { "units": "1000", "currency": "RUB", "exponent": 2, "formatted": "10.00" }
+}
+```
+
+Неизвестное поле в JSON — ошибка, а не молчаливое игнорирование. Доменные
+ошибки маппятся в коды в [internal/grpcapi/errors.go](internal/grpcapi/errors.go);
+всё, чего нет в таблице, уходит клиенту как `Internal` без деталей и пишется в лог.
+
+`ListEntries` отдаёт страницы по убыванию `id` с непрозрачным курсором. Годится
+для истории, но **не как change feed**: `entries.id` выдаётся до `COMMIT`, так
+что строка с меньшим id может появиться позже уже прочитанной страницы.
 
 ## Схема
 
