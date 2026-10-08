@@ -1,0 +1,112 @@
+syntax = "proto3";
+
+package ledger.v1;
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/denagava/ledger/api/gen/ledger/v1;ledgerv1";
+
+service LedgerService {
+  rpc CreateTransfer(CreateTransferRequest) returns (CreateTransferResponse) {
+    option (google.api.http) = {
+      post: "/v1/transfers"
+      body: "*"
+    };
+  }
+
+  rpc GetTransaction(GetTransactionRequest) returns (GetTransactionResponse) {
+    option (google.api.http) = {get: "/v1/transactions/{transaction_id}"};
+  }
+
+  rpc GetBalance(GetBalanceRequest) returns (GetBalanceResponse) {
+    option (google.api.http) = {get: "/v1/accounts/{account_id}/balances/{currency}"};
+  }
+
+  rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse) {
+    option (google.api.http) = {get: "/v1/accounts/{account_id}/entries"};
+  }
+}
+
+// units are minor units of currency. exponent and formatted are derived by the
+// server and ignored on input.
+message Money {
+  int64 units = 1;
+  string currency = 2;
+  int32 exponent = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  string formatted = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+enum Direction {
+  DIRECTION_UNSPECIFIED = 0;
+  DIRECTION_DEBIT = 1;
+  DIRECTION_CREDIT = 2;
+}
+
+message Entry {
+  int32 seq = 1;
+  string account_id = 2;
+  Direction direction = 3;
+  Money amount = 4;
+}
+
+message Transaction {
+  string transaction_id = 1;
+  string kind = 2;
+  string reference = 3;
+  google.protobuf.Timestamp created_at = 4;
+  repeated Entry entries = 5;
+}
+
+message AccountEntry {
+  string transaction_id = 1;
+  int32 seq = 2;
+  string account_id = 3;
+  Direction direction = 4;
+  Money amount = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message CreateTransferRequest {
+  string from_account_id = 1 [(google.api.field_behavior) = REQUIRED];
+  string to_account_id = 2 [(google.api.field_behavior) = REQUIRED];
+  Money amount = 3 [(google.api.field_behavior) = REQUIRED];
+  string reference = 4;
+}
+
+message CreateTransferResponse {
+  Transaction transaction = 1;
+  // true when the idempotency key replayed an earlier transaction
+  bool replayed = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message GetTransactionRequest {
+  string transaction_id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message GetTransactionResponse {
+  Transaction transaction = 1;
+}
+
+message GetBalanceRequest {
+  string account_id = 1 [(google.api.field_behavior) = REQUIRED];
+  string currency = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message GetBalanceResponse {
+  string account_id = 1;
+  Money balance = 2;
+}
+
+message ListEntriesRequest {
+  string account_id = 1 [(google.api.field_behavior) = REQUIRED];
+  string currency = 2;
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListEntriesResponse {
+  repeated AccountEntry entries = 1;
+  string next_page_token = 2;
+}
