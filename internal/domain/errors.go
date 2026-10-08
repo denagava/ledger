@@ -16,6 +16,12 @@ var (
 	ErrSingleTarget     = errors.New("transaction needs at least two distinct account/currency pairs")
 	ErrNotBalanced      = errors.New("transaction is not balanced")
 
+	ErrMissingIdempotencyKey = errors.New("idempotency key is required")
+	ErrIdempotencyKeyTooLong = errors.New("idempotency key is too long")
+	ErrIdempotencyKeyReused  = errors.New("idempotency key was used for a different request")
+	ErrIdempotencyInFlight   = errors.New("a request with this idempotency key is in flight")
+
+	ErrTransactionNotFound  = errors.New("transaction not found")
 	ErrAccountNotFound      = errors.New("account not found")
 	ErrCurrencyNotOpen      = errors.New("currency is not open on account")
 	ErrInsufficientFunds    = errors.New("insufficient funds")
