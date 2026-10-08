@@ -1,0 +1,10 @@
+/bin/
+/dist/
+*.exe
+*.test
+/vendor/
+coverage.out
+.env
+.env.local
+.idea/
+.vscode/
