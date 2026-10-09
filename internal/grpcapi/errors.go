@@ -18,6 +18,7 @@ var codeByError = []struct {
 	{domain.ErrIdempotencyKeyTooLong, codes.InvalidArgument},
 	{domain.ErrIdempotencyKeyReused, codes.FailedPrecondition},
 	{domain.ErrIdempotencyInFlight, codes.Aborted},
+	{domain.ErrConflictRetriesExhausted, codes.Aborted},
 
 	{domain.ErrInsufficientFunds, codes.FailedPrecondition},
 	{domain.ErrCurrencyNotOpen, codes.FailedPrecondition},

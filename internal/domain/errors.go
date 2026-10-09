@@ -21,6 +21,8 @@ var (
 	ErrIdempotencyKeyReused  = errors.New("idempotency key was used for a different request")
 	ErrIdempotencyInFlight   = errors.New("a request with this idempotency key is in flight")
 
+	ErrConflictRetriesExhausted = errors.New("too many concurrent conflicts, retry later")
+
 	ErrTransactionNotFound  = errors.New("transaction not found")
 	ErrAccountNotFound      = errors.New("account not found")
 	ErrCurrencyNotOpen      = errors.New("currency is not open on account")
