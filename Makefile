@@ -47,5 +47,14 @@ proto-lint:
 test:
 	go test ./...
 
+test-short:
+	go test -short ./...
+
+test-integration:
+	go test -count=1 -v -timeout 10m ./internal/postgres
+
+run:
+	go run ./cmd/ledgerd
+
 smoke:
 	./scripts/smoke.sh
