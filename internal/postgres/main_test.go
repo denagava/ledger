@@ -131,7 +131,8 @@ func newStore(t *testing.T, strategy postgres.Strategy) *postgres.Store {
 func reset(t *testing.T) {
 	t.Helper()
 	_, err := pool.Exec(context.Background(),
-		`TRUNCATE entries, transactions, account_balances, accounts, idempotency_keys`)
+		`TRUNCATE entries, transactions, account_balances, accounts, idempotency_keys,
+		          outbox, processed_events`)
 	if err != nil {
 		t.Fatal(err)
 	}
