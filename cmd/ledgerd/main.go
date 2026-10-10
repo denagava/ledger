@@ -21,6 +21,8 @@ import (
 	"github.com/denagava/ledger/internal/config"
 	"github.com/denagava/ledger/internal/grpcapi"
 	"github.com/denagava/ledger/internal/observability"
+	"github.com/denagava/ledger/internal/outbox"
+	"github.com/denagava/ledger/internal/outbox/kafka"
 	"github.com/denagava/ledger/internal/postgres"
 )
 
@@ -75,6 +77,29 @@ func run() error {
 		IdempotencyTTL: cfg.IdempotencyTTL,
 	}, log)
 
+	var dispatcher *outbox.Dispatcher
+	if cfg.OutboxEnabled() {
+		publisher, err := kafka.NewPublisher(cfg.KafkaBrokers, cfg.KafkaTopic)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = publisher.Close() }()
+
+		if err := publisher.Ping(startup); err != nil {
+			return fmt.Errorf("kafka unreachable: %w", err)
+		}
+
+		dispatcher = outbox.NewDispatcher(store, publisher, outbox.Config{
+			Interval:     cfg.OutboxInterval,
+			BatchSize:    cfg.OutboxBatchSize,
+			MaxAttempts:  cfg.OutboxMaxAttempts,
+			Retention:    cfg.OutboxRetention,
+			CleanupEvery: cfg.OutboxCleanup,
+		}, log)
+	} else {
+		log.Warn("outbox dispatcher disabled, LEDGER_KAFKA_BROKERS is empty; events accumulate in the outbox table")
+	}
+
 	grpcServer := grpc.NewServer(grpc.ChainUnaryInterceptor(observability.UnaryLogger(log)))
 	ledgerv1.RegisterLedgerServiceServer(grpcServer, grpcapi.NewServer(store, log))
 	reflection.Register(grpcServer)
@@ -111,6 +136,18 @@ func run() error {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
+	dispatcherCtx, stopDispatcher := context.WithCancel(context.Background())
+	dispatcherDone := make(chan struct{})
+	if dispatcher != nil {
+		go func() {
+			defer close(dispatcherDone)
+			dispatcher.Run(dispatcherCtx)
+		}()
+	} else {
+		close(dispatcherDone)
+	}
+	defer stopDispatcher()
+
 	serveErr := make(chan error, 2)
 	go func() { serveErr <- grpcServer.Serve(lis) }()
 	go func() {
@@ -123,7 +160,8 @@ func run() error {
 
 	log.Info("ledgerd started",
 		"grpc", cfg.GRPCAddr, "http", cfg.HTTPAddr,
-		"strategy", strategy, "max_attempts", cfg.MaxAttempts)
+		"strategy", strategy, "max_attempts", cfg.MaxAttempts,
+		"outbox", cfg.OutboxEnabled(), "kafka_topic", cfg.KafkaTopic)
 
 	select {
 	case <-ctx.Done():
@@ -153,11 +191,25 @@ func run() error {
 		grpcServer.Stop()
 	}
 
+	// the dispatcher drains after the servers stop accepting, so events written
+	// by the last requests still leave before the process exits
+	stopDispatcher()
+	select {
+	case <-dispatcherDone:
+	case <-shutdown.Done():
+		log.Warn("outbox dispatcher did not stop in time")
+	}
+
 	stats := store.Stats()
 	log.Info("stopped",
 		"conflicted_operations", stats.ConflictedOperations,
 		"retries", stats.Retries,
 		"exhausted", stats.Exhausted)
+	if dispatcher != nil {
+		published := dispatcher.Stats()
+		log.Info("outbox", "published", published.Published,
+			"failures", published.Failures, "cleaned", published.Cleaned)
+	}
 	return nil
 }
 
