@@ -182,6 +182,15 @@ func (s *Store) write(
 		return err
 	}
 
+	eventID, err := domain.NewEventID()
+	if err != nil {
+		return err
+	}
+	event, err := domain.NewTransferCompleted(eventID, t)
+	if err != nil {
+		return err
+	}
+
 	batch := &pgx.Batch{}
 	batch.Queue(`INSERT INTO transactions (id, kind, reference, created_at) VALUES ($1, $2, $3, $4)`,
 		t.ID.String(), string(t.Kind), nullable(t.Reference), t.CreatedAt)
@@ -217,6 +226,14 @@ func (s *Store) write(
 		 WHERE endpoint = $1 AND key = $2`,
 		idempotencyEndpoint, cmd.IdempotencyKey, statusSucceeded, responseOK, body, t.ID.String())
 
+	// the event is committed with the ledger write, so it cannot be lost and
+	// cannot describe a transfer that never happened
+	batch.Queue(`
+		INSERT INTO outbox (event_id, event_type, aggregate_type, aggregate_id, partition_key, payload)
+		VALUES ($1, $2, $3, $4, $5, $6)`,
+		event.ID.String(), string(event.Type), event.AggregateType,
+		event.AggregateID, event.PartitionKey, event.Payload)
+
 	results := tx.SendBatch(ctx, batch)
 	err = consumeBatch(results, len(t.Entries), deltas, s.cfg.Strategy)
 	closeErr := results.Close()
@@ -247,6 +264,10 @@ func consumeBatch(results pgx.BatchResults, entryCount int, deltas []domain.Delt
 			return fmt.Errorf("%w: %s/%s", errVersionConflict, d.AccountID, d.Currency)
 		}
 		return fmt.Errorf("balance row %s/%s was not updated", d.AccountID, d.Currency)
+	}
+	// idempotency row, then the outbox event
+	if _, err := results.Exec(); err != nil {
+		return err
 	}
 	_, err := results.Exec()
 	return err
