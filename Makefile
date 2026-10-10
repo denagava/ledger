@@ -1,4 +1,6 @@
-DB_DSN ?= postgres://ledger:ledger@localhost:5433/ledger?sslmode=disable
+DB_DSN  ?= postgres://ledger:ledger@localhost:5433/ledger?sslmode=disable
+BROKERS ?= localhost:9092
+TOPIC   ?= ledger.events
 
 GOOSE_VERSION   ?= v3.22.1
 BUF_VERSION     ?= v1.47.2
@@ -8,15 +10,18 @@ PROTOC_GATEWAY  ?= v2.26.3
 
 GOOSE := go run github.com/pressly/goose/v3/cmd/goose@$(GOOSE_VERSION)
 BUF   := go run github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION)
+COMPOSE := docker compose -f deploy/docker-compose.yml
 
 .PHONY: up down migrate-up migrate-down migrate-reset migrate-status psql \
-        tools generate proto-lint test smoke
+        tools generate proto-lint \
+        test test-short test-integration test-e2e \
+        run run-events topic smoke
 
 up:
-	docker compose -f deploy/docker-compose.yml up -d --wait
+	$(COMPOSE) up -d --wait
 
 down:
-	docker compose -f deploy/docker-compose.yml down -v
+	$(COMPOSE) down -v
 
 migrate-up:
 	$(GOOSE) -dir migrations postgres "$(DB_DSN)" up
@@ -31,7 +36,7 @@ migrate-status:
 	$(GOOSE) -dir migrations postgres "$(DB_DSN)" status
 
 psql:
-	docker compose -f deploy/docker-compose.yml exec -it postgres psql -U ledger -d ledger
+	$(COMPOSE) exec -it postgres psql -U ledger -d ledger
 
 tools:
 	go install google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GO)
@@ -53,8 +58,17 @@ test-short:
 test-integration:
 	go test -count=1 -v -timeout 10m ./internal/postgres
 
+test-e2e:
+	go test -count=1 -v -timeout 15m ./test/integration
+
 run:
 	go run ./cmd/ledgerd
+
+run-events:
+	LEDGER_KAFKA_BROKERS=$(BROKERS) go run ./cmd/ledgerd
+
+topic:
+	$(COMPOSE) exec -T redpanda rpk topic consume $(TOPIC) -o start -n 10
 
 smoke:
 	./scripts/smoke.sh
