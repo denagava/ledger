@@ -29,6 +29,18 @@ type Config struct {
 	OutboxRetention   time.Duration
 	OutboxCleanup     time.Duration
 
+	MetricsAddr     string
+	OtelEndpoint    string
+	OtelSampleRatio float64
+	ServiceName     string
+
+	JanitorInterval   time.Duration
+	ProcessedTTL      time.Duration
+	InProgressTimeout time.Duration
+
+	ConsumerGroup string
+	ConsumerName  string
+
 	LogLevel  slog.Level
 	LogFormat string
 
@@ -56,6 +68,18 @@ func Load() (Config, error) {
 		OutboxMaxAttempts: 10,
 		OutboxRetention:   48 * time.Hour,
 		OutboxCleanup:     time.Hour,
+
+		MetricsAddr:     env("LEDGER_METRICS_ADDR", ":9100"),
+		OtelEndpoint:    env("LEDGER_OTEL_ENDPOINT", ""),
+		OtelSampleRatio: 1,
+		ServiceName:     env("LEDGER_SERVICE_NAME", "ledgerd"),
+
+		JanitorInterval:   5 * time.Minute,
+		ProcessedTTL:      7 * 24 * time.Hour,
+		InProgressTimeout: 10 * time.Minute,
+
+		ConsumerGroup: env("LEDGER_CONSUMER_GROUP", "ledger.projector"),
+		ConsumerName:  env("LEDGER_CONSUMER_NAME", "turnover"),
 	}
 
 	var errs []string
@@ -76,6 +100,10 @@ func Load() (Config, error) {
 	collect(envInt("LEDGER_OUTBOX_MAX_ATTEMPTS", &cfg.OutboxMaxAttempts))
 	collect(envDuration("LEDGER_OUTBOX_RETENTION", &cfg.OutboxRetention))
 	collect(envDuration("LEDGER_OUTBOX_CLEANUP", &cfg.OutboxCleanup))
+	collect(envDuration("LEDGER_JANITOR_INTERVAL", &cfg.JanitorInterval))
+	collect(envDuration("LEDGER_PROCESSED_TTL", &cfg.ProcessedTTL))
+	collect(envDuration("LEDGER_IN_PROGRESS_TIMEOUT", &cfg.InProgressTimeout))
+	collect(envFloat("LEDGER_OTEL_SAMPLE_RATIO", &cfg.OtelSampleRatio))
 
 	if cfg.LogFormat != "json" && cfg.LogFormat != "text" {
 		errs = append(errs, fmt.Sprintf("LEDGER_LOG_FORMAT must be json or text, got %q", cfg.LogFormat))
@@ -85,6 +113,9 @@ func Load() (Config, error) {
 	}
 	if cfg.MaxConns < 1 {
 		errs = append(errs, "LEDGER_MAX_CONNS must be at least 1")
+	}
+	if cfg.OtelSampleRatio < 0 || cfg.OtelSampleRatio > 1 {
+		errs = append(errs, "LEDGER_OTEL_SAMPLE_RATIO must be between 0 and 1")
 	}
 
 	if len(errs) > 0 {
@@ -137,6 +168,19 @@ func envInt32(key string, dst *int32) error {
 		return fmt.Errorf("%s: %w", key, err)
 	}
 	*dst = int32(v)
+	return nil
+}
+
+func envFloat(key string, dst *float64) error {
+	raw, ok := os.LookupEnv(key)
+	if !ok || raw == "" {
+		return nil
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	*dst = v
 	return nil
 }
 
