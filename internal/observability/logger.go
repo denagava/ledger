@@ -30,6 +30,7 @@ func UnaryLogger(log *slog.Logger) grpc.UnaryServerInterceptor {
 			"code", code.String(),
 			"duration_ms", time.Since(start).Milliseconds(),
 		}
+		attrs = append(attrs, TraceAttrs(ctx)...)
 
 		switch {
 		case code == codes.OK:

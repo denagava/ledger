@@ -7,9 +7,14 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 
 	"github.com/denagava/ledger/internal/domain"
 )
+
+var tracer = otel.Tracer("github.com/denagava/ledger/internal/postgres")
 
 type target struct {
 	account  domain.AccountID
@@ -31,14 +36,30 @@ func (s *Store) Transfer(ctx context.Context, cmd domain.TransferCommand) (domai
 		return domain.TransferResult{}, err
 	}
 
+	ctx, span := tracer.Start(ctx, "ledger.Transfer")
+	defer span.End()
+	span.SetAttributes(
+		attribute.String("ledger.strategy", string(s.cfg.Strategy)),
+		attribute.String("ledger.transaction_id", cmd.TransactionID.String()),
+		attribute.String("ledger.currency", string(cmd.Amount.Currency)),
+	)
+
 	var res domain.TransferResult
-	if err := s.withRetry(ctx, "transfer", func(int) error {
+	attempts := 0
+	if err := s.withRetry(ctx, "transfer", func(attempt int) error {
+		attempts = attempt
 		var inner error
 		res, inner = s.transferOnce(ctx, cmd, t)
 		return inner
 	}); err != nil {
+		span.SetAttributes(attribute.Int("ledger.attempts", attempts))
+		span.SetStatus(codes.Error, err.Error())
 		return domain.TransferResult{}, err
 	}
+	span.SetAttributes(
+		attribute.Int("ledger.attempts", attempts),
+		attribute.Bool("ledger.replayed", res.Replayed),
+	)
 	return res, nil
 }
 
