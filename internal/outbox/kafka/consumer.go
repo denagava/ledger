@@ -11,22 +11,21 @@ import (
 	"github.com/denagava/ledger/internal/outbox"
 )
 
-// Deduper answers whether this consumer still has to handle the event.
-// At-least-once delivery means the same event_id can arrive more than once.
-type Deduper interface {
-	MarkProcessed(ctx context.Context, consumer, eventID string) (bool, error)
+// Handler applies the event. Delivery is at-least-once, so the same event_id
+// can arrive more than once; Handle reports false when it recognised a
+// duplicate. Deduplication and the effect have to commit together, which is
+// why that pairing lives in the handler and not here.
+type Handler interface {
+	Handle(ctx context.Context, msg outbox.Message) (bool, error)
 }
-
-type Handler func(ctx context.Context, msg outbox.Message) error
 
 type Consumer struct {
-	client *kgo.Client
-	name   string
-	dedup  Deduper
-	log    *slog.Logger
+	client  *kgo.Client
+	handler Handler
+	log     *slog.Logger
 }
 
-func NewConsumer(brokers []string, topic, group, name string, dedup Deduper, log *slog.Logger) (*Consumer, error) {
+func NewConsumer(brokers []string, topic, group string, handler Handler, log *slog.Logger) (*Consumer, error) {
 	if len(brokers) == 0 {
 		return nil, errors.New("kafka: no brokers configured")
 	}
@@ -41,66 +40,116 @@ func NewConsumer(brokers []string, topic, group, name string, dedup Deduper, log
 	if err != nil {
 		return nil, err
 	}
-	return &Consumer{client: client, name: name, dedup: dedup, log: log}, nil
+	return &Consumer{client: client, handler: handler, log: log}, nil
 }
 
-// Poll handles one fetch. Offsets are committed only after every record in the
-// fetch was handled or skipped, so a crash replays instead of skipping.
-func (c *Consumer) Poll(ctx context.Context, handle Handler) (int, error) {
+type PollResult struct {
+	Fetched    int
+	Applied    int
+	Duplicates int
+}
+
+// Poll handles one fetch. Offsets are committed only after every record was
+// applied or recognised as a duplicate, so a failure replays instead of
+// skipping.
+func (c *Consumer) Poll(ctx context.Context) (PollResult, error) {
+	var res PollResult
+
 	fetches := c.client.PollFetches(ctx)
 	if err := fetches.Err(); err != nil {
 		// a bounded poll that times out means no records this round
 		if errors.Is(err, context.Canceled) ||
 			errors.Is(err, context.DeadlineExceeded) ||
 			errors.Is(err, kgo.ErrClientClosed) {
-			return 0, nil
+			return res, nil
 		}
-		return 0, err
+		return res, err
 	}
 	if fetches.NumRecords() == 0 {
-		return 0, nil
+		return res, nil
 	}
 
-	handled := 0
+	// Not committing is not enough to get a record again: the client cursor
+	// moves forward on its own. Remember where this fetch started so a failure
+	// can rewind to it.
+	start := make(map[string]map[int32]kgo.EpochOffset)
+	fetches.EachPartition(func(p kgo.FetchTopicPartition) {
+		if len(p.Records) == 0 {
+			return
+		}
+		first := p.Records[0]
+		if start[p.Topic] == nil {
+			start[p.Topic] = make(map[int32]kgo.EpochOffset)
+		}
+		start[p.Topic][p.Partition] = kgo.EpochOffset{
+			Epoch:  first.LeaderEpoch,
+			Offset: first.Offset,
+		}
+	})
+
 	var iterErr error
 	fetches.EachRecord(func(r *kgo.Record) {
 		if iterErr != nil {
 			return
 		}
-		msg := outbox.Message{
+		res.Fetched++
+
+		applied, err := c.handler.Handle(ctx, outbox.Message{
 			EventID:      header(r, "event_id"),
 			EventType:    header(r, "event_type"),
 			PartitionKey: string(r.Key),
 			Payload:      r.Value,
-		}
-
-		fresh, err := c.dedup.MarkProcessed(ctx, c.name, msg.EventID)
+		})
 		if err != nil {
 			iterErr = err
 			return
 		}
-		if !fresh {
-			c.log.Debug("duplicate event skipped", "consumer", c.name, "event_id", msg.EventID)
+		if applied {
+			res.Applied++
 			return
 		}
-		if err := handle(ctx, msg); err != nil {
-			iterErr = err
-			return
-		}
-		handled++
+		res.Duplicates++
 	})
 	if iterErr != nil {
-		return handled, iterErr
+		// the whole fetch comes back; the records that already succeeded are
+		// recognised as duplicates instead of being applied twice
+		c.client.SetOffsets(start)
+		return res, iterErr
 	}
 
-	// the poll deadline must not cancel the commit: without it the same records
-	// come back and only the dedup table stops the work from repeating
+	// the poll deadline must not cancel the commit, or already applied records
+	// come back and only the dedup marker keeps the work from repeating
 	commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	if err := c.client.CommitUncommittedOffsets(commitCtx); err != nil {
-		return handled, err
+		return res, err
 	}
-	return handled, nil
+	return res, nil
+}
+
+func (c *Consumer) Run(ctx context.Context) {
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		res, err := c.Poll(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			c.log.Error("consumer poll failed", "error", err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+			continue
+		}
+		if res.Fetched > 0 {
+			c.log.Debug("consumed", "fetched", res.Fetched,
+				"applied", res.Applied, "duplicates", res.Duplicates)
+		}
+	}
 }
 
 func (c *Consumer) Close() { c.client.Close() }

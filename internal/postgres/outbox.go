@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/denagava/ledger/internal/outbox"
 )
@@ -57,6 +58,12 @@ func (s *Store) Dispatch(
 		return 0, tx.Commit(ctx)
 	}
 
+	// only a batch that carries something is worth a span: tracing the idle
+	// poll floods the collector and buries the traces that matter
+	ctx, span := tracer.Start(ctx, "outbox.Dispatch")
+	defer span.End()
+	span.SetAttributes(attribute.Int("outbox.batch", len(messages)))
+
 	if sendErr := send(ctx, messages); sendErr != nil {
 		// the failure is recorded and committed so attempts grows; the rows stay
 		// unpublished and come back on the next tick
@@ -102,19 +109,6 @@ func (s *Store) OutboxBacklog(ctx context.Context, maxAttempts int) (pending, st
 		  FROM outbox
 		 WHERE published_at IS NULL`, maxAttempts).Scan(&pending, &stuck)
 	return pending, stuck, err
-}
-
-// MarkProcessed reports whether this consumer has to handle the event. It is
-// the consumer side of at-least-once: the broker may deliver twice, this says
-// no the second time.
-func (s *Store) MarkProcessed(ctx context.Context, consumer, eventID string) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `
-		INSERT INTO processed_events (consumer, event_id) VALUES ($1, $2)
-		ON CONFLICT (consumer, event_id) DO NOTHING`, consumer, eventID)
-	if err != nil {
-		return false, err
-	}
-	return tag.RowsAffected() == 1, nil
 }
 
 func (s *Store) DeleteProcessedBefore(ctx context.Context, cutoff time.Time) (int64, error) {
