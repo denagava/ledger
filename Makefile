@@ -1,6 +1,8 @@
 DB_DSN  ?= postgres://ledger:ledger@localhost:5433/ledger?sslmode=disable
 BROKERS ?= localhost:9092
 TOPIC   ?= ledger.events
+# 127.0.0.1, not localhost: on Windows ::1 is often blocked for published ports
+OTEL    ?= 127.0.0.1:4317
 
 GOOSE_VERSION   ?= v3.22.1
 BUF_VERSION     ?= v1.47.2
@@ -15,7 +17,7 @@ COMPOSE := docker compose -f deploy/docker-compose.yml
 .PHONY: up down migrate-up migrate-down migrate-reset migrate-status psql \
         tools generate proto-lint \
         test test-short test-integration test-e2e \
-        run run-events topic smoke
+        run run-events run-traced projector topic smoke
 
 up:
 	$(COMPOSE) up -d --wait
@@ -66,6 +68,12 @@ run:
 
 run-events:
 	LEDGER_KAFKA_BROKERS=$(BROKERS) go run ./cmd/ledgerd
+
+run-traced:
+	LEDGER_KAFKA_BROKERS=$(BROKERS) LEDGER_OTEL_ENDPOINT=$(OTEL) go run ./cmd/ledgerd
+
+projector:
+	LEDGER_KAFKA_BROKERS=$(BROKERS) LEDGER_METRICS_ADDR=:9101 go run ./cmd/ledger-projector
 
 topic:
 	$(COMPOSE) exec -T redpanda rpk topic consume $(TOPIC) -o start -n 10
