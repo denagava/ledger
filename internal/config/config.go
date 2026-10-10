@@ -21,6 +21,14 @@ type Config struct {
 	LockTimeout    time.Duration
 	IdempotencyTTL time.Duration
 
+	KafkaBrokers      []string
+	KafkaTopic        string
+	OutboxInterval    time.Duration
+	OutboxBatchSize   int
+	OutboxMaxAttempts int
+	OutboxRetention   time.Duration
+	OutboxCleanup     time.Duration
+
 	LogLevel  slog.Level
 	LogFormat string
 
@@ -40,6 +48,14 @@ func Load() (Config, error) {
 		LockTimeout:     3 * time.Second,
 		IdempotencyTTL:  24 * time.Hour,
 		ShutdownTimeout: 15 * time.Second,
+
+		KafkaBrokers:      splitList(env("LEDGER_KAFKA_BROKERS", "")),
+		KafkaTopic:        env("LEDGER_KAFKA_TOPIC", "ledger.events"),
+		OutboxInterval:    200 * time.Millisecond,
+		OutboxBatchSize:   100,
+		OutboxMaxAttempts: 10,
+		OutboxRetention:   48 * time.Hour,
+		OutboxCleanup:     time.Hour,
 	}
 
 	var errs []string
@@ -55,6 +71,11 @@ func Load() (Config, error) {
 	collect(envDuration("LEDGER_IDEMPOTENCY_TTL", &cfg.IdempotencyTTL))
 	collect(envDuration("LEDGER_SHUTDOWN_TIMEOUT", &cfg.ShutdownTimeout))
 	collect(envLevel("LEDGER_LOG_LEVEL", &cfg.LogLevel))
+	collect(envDuration("LEDGER_OUTBOX_INTERVAL", &cfg.OutboxInterval))
+	collect(envInt("LEDGER_OUTBOX_BATCH_SIZE", &cfg.OutboxBatchSize))
+	collect(envInt("LEDGER_OUTBOX_MAX_ATTEMPTS", &cfg.OutboxMaxAttempts))
+	collect(envDuration("LEDGER_OUTBOX_RETENTION", &cfg.OutboxRetention))
+	collect(envDuration("LEDGER_OUTBOX_CLEANUP", &cfg.OutboxCleanup))
 
 	if cfg.LogFormat != "json" && cfg.LogFormat != "text" {
 		errs = append(errs, fmt.Sprintf("LEDGER_LOG_FORMAT must be json or text, got %q", cfg.LogFormat))
@@ -70,6 +91,20 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("bad configuration: %s", strings.Join(errs, "; "))
 	}
 	return cfg, nil
+}
+
+// OutboxEnabled is false when no brokers are set: the service still records
+// events, it just does not ship them.
+func (c Config) OutboxEnabled() bool { return len(c.KafkaBrokers) > 0 }
+
+func splitList(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func env(key, fallback string) string {
