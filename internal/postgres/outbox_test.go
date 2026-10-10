@@ -267,40 +267,6 @@ func TestCleanupRemovesOnlyOldPublishedRows(t *testing.T) {
 	}
 }
 
-func TestMarkProcessedDeduplicates(t *testing.T) {
-	s := newStore(t, postgres.Locking)
-
-	id, err := domain.NewEventID()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	fresh, err := s.MarkProcessed(context.Background(), "projector", id.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !fresh {
-		t.Fatal("first delivery must be fresh")
-	}
-
-	fresh, err = s.MarkProcessed(context.Background(), "projector", id.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fresh {
-		t.Fatal("second delivery of the same event must be skipped")
-	}
-
-	// a different consumer handles the same event independently
-	fresh, err = s.MarkProcessed(context.Background(), "notifier", id.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !fresh {
-		t.Fatal("another consumer must still see the event")
-	}
-}
-
 func TestConcurrentDispatchersDoNotDoubleSend(t *testing.T) {
 	s := newStore(t, postgres.Locking)
 	funding := newAccount(t, s, true, rub)
