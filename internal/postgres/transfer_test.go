@@ -126,10 +126,18 @@ func TestInsufficientFundsIsRecordedAndReplayed(t *testing.T) {
 				t.Fatalf("got %v, want ErrInsufficientFunds", first)
 			}
 
+			// the client learns which pair was short, not what is on it
+			if want := "insufficient funds: " + a.String() + "/RUB"; first.Error() != want {
+				t.Errorf("got %q, want %q", first, want)
+			}
+
 			// the same key must give the same answer without recomputing
 			_, second := transfer(s, a, b, amount, "poor")
 			if !errors.Is(second, domain.ErrInsufficientFunds) {
 				t.Fatalf("replay got %v, want ErrInsufficientFunds", second)
+			}
+			if second.Error() != first.Error() {
+				t.Errorf("replay message %q differs from the first %q", second, first)
 			}
 
 			if n := scalar(t, `SELECT count(*) FROM entries WHERE amount = 500`); n != 0 {

@@ -49,15 +49,29 @@ func recordableReason(err error) (string, bool) {
 	return "", false
 }
 
+// storedFailure replays a recorded rejection with the message of the first
+// response, so a retry gets the same answer word for word.
+type storedFailure struct {
+	err     error
+	message string
+}
+
+func (f storedFailure) Error() string { return f.message }
+func (f storedFailure) Unwrap() error { return f.err }
+
 func decodeFailure(body []byte) error {
 	var parsed failureBody
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return fmt.Errorf("stored failure is unreadable: %w", err)
 	}
 	for _, f := range recordableFailures {
-		if f.reason == parsed.Reason {
+		if f.reason != parsed.Reason {
+			continue
+		}
+		if parsed.Message == "" {
 			return f.err
 		}
+		return storedFailure{err: f.err, message: parsed.Message}
 	}
 	return fmt.Errorf("stored failure has an unknown reason %q", parsed.Reason)
 }

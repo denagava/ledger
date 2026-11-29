@@ -179,12 +179,11 @@ func (s *Store) checkFunds(ctx context.Context, tx pgx.Tx, deltas []domain.Delta
 
 		next := row.balance + d.Amount
 		if (d.Amount > 0 && next < row.balance) || (d.Amount < 0 && next > row.balance) {
-			return fmt.Errorf("%w: balance %d of %s/%s cannot absorb %d",
-				domain.ErrOverflow, row.balance, d.AccountID, d.Currency, d.Amount)
+			return fmt.Errorf("%w: %s/%s cannot absorb %d",
+				domain.ErrOverflow, d.AccountID, d.Currency, d.Amount)
 		}
 		if next < 0 && !row.allowNegative {
-			return fmt.Errorf("%w: %s/%s has %d, needs %d",
-				domain.ErrInsufficientFunds, d.AccountID, d.Currency, row.balance, -d.Amount)
+			return fmt.Errorf("%w: %s/%s", domain.ErrInsufficientFunds, d.AccountID, d.Currency)
 		}
 	}
 	return nil
