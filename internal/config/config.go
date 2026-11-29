@@ -89,21 +89,21 @@ func Load() (Config, error) {
 		}
 	}
 
-	collect(envInt32("LEDGER_MAX_CONNS", &cfg.MaxConns))
-	collect(envInt("LEDGER_MAX_ATTEMPTS", &cfg.MaxAttempts))
-	collect(envDuration("LEDGER_LOCK_TIMEOUT", &cfg.LockTimeout))
-	collect(envDuration("LEDGER_IDEMPOTENCY_TTL", &cfg.IdempotencyTTL))
-	collect(envDuration("LEDGER_SHUTDOWN_TIMEOUT", &cfg.ShutdownTimeout))
-	collect(envLevel("LEDGER_LOG_LEVEL", &cfg.LogLevel))
-	collect(envDuration("LEDGER_OUTBOX_INTERVAL", &cfg.OutboxInterval))
-	collect(envInt("LEDGER_OUTBOX_BATCH_SIZE", &cfg.OutboxBatchSize))
-	collect(envInt("LEDGER_OUTBOX_MAX_ATTEMPTS", &cfg.OutboxMaxAttempts))
-	collect(envDuration("LEDGER_OUTBOX_RETENTION", &cfg.OutboxRetention))
-	collect(envDuration("LEDGER_OUTBOX_CLEANUP", &cfg.OutboxCleanup))
-	collect(envDuration("LEDGER_JANITOR_INTERVAL", &cfg.JanitorInterval))
-	collect(envDuration("LEDGER_PROCESSED_TTL", &cfg.ProcessedTTL))
-	collect(envDuration("LEDGER_IN_PROGRESS_TIMEOUT", &cfg.InProgressTimeout))
-	collect(envFloat("LEDGER_OTEL_SAMPLE_RATIO", &cfg.OtelSampleRatio))
+	collect(parseEnv("LEDGER_MAX_CONNS", &cfg.MaxConns, parseInt32))
+	collect(parseEnv("LEDGER_MAX_ATTEMPTS", &cfg.MaxAttempts, strconv.Atoi))
+	collect(parseEnv("LEDGER_LOCK_TIMEOUT", &cfg.LockTimeout, time.ParseDuration))
+	collect(parseEnv("LEDGER_IDEMPOTENCY_TTL", &cfg.IdempotencyTTL, time.ParseDuration))
+	collect(parseEnv("LEDGER_SHUTDOWN_TIMEOUT", &cfg.ShutdownTimeout, time.ParseDuration))
+	collect(parseEnv("LEDGER_LOG_LEVEL", &cfg.LogLevel, parseLevel))
+	collect(parseEnv("LEDGER_OUTBOX_INTERVAL", &cfg.OutboxInterval, time.ParseDuration))
+	collect(parseEnv("LEDGER_OUTBOX_BATCH_SIZE", &cfg.OutboxBatchSize, strconv.Atoi))
+	collect(parseEnv("LEDGER_OUTBOX_MAX_ATTEMPTS", &cfg.OutboxMaxAttempts, strconv.Atoi))
+	collect(parseEnv("LEDGER_OUTBOX_RETENTION", &cfg.OutboxRetention, time.ParseDuration))
+	collect(parseEnv("LEDGER_OUTBOX_CLEANUP", &cfg.OutboxCleanup, time.ParseDuration))
+	collect(parseEnv("LEDGER_JANITOR_INTERVAL", &cfg.JanitorInterval, time.ParseDuration))
+	collect(parseEnv("LEDGER_PROCESSED_TTL", &cfg.ProcessedTTL, time.ParseDuration))
+	collect(parseEnv("LEDGER_IN_PROGRESS_TIMEOUT", &cfg.InProgressTimeout, time.ParseDuration))
+	collect(parseEnv("LEDGER_OTEL_SAMPLE_RATIO", &cfg.OtelSampleRatio, parseFloat))
 
 	if cfg.LogFormat != "json" && cfg.LogFormat != "text" {
 		errs = append(errs, fmt.Sprintf("LEDGER_LOG_FORMAT must be json or text, got %q", cfg.LogFormat))
@@ -145,12 +145,12 @@ func env(key, fallback string) string {
 	return fallback
 }
 
-func envInt(key string, dst *int) error {
+func parseEnv[T any](key string, dst *T, parse func(string) (T, error)) error {
 	raw, ok := os.LookupEnv(key)
 	if !ok || raw == "" {
 		return nil
 	}
-	v, err := strconv.Atoi(raw)
+	v, err := parse(raw)
 	if err != nil {
 		return fmt.Errorf("%s: %w", key, err)
 	}
@@ -158,54 +158,17 @@ func envInt(key string, dst *int) error {
 	return nil
 }
 
-func envInt32(key string, dst *int32) error {
-	raw, ok := os.LookupEnv(key)
-	if !ok || raw == "" {
-		return nil
-	}
-	v, err := strconv.ParseInt(raw, 10, 32)
-	if err != nil {
-		return fmt.Errorf("%s: %w", key, err)
-	}
-	*dst = int32(v)
-	return nil
+func parseInt32(s string) (int32, error) {
+	v, err := strconv.ParseInt(s, 10, 32)
+	return int32(v), err
 }
 
-func envFloat(key string, dst *float64) error {
-	raw, ok := os.LookupEnv(key)
-	if !ok || raw == "" {
-		return nil
-	}
-	v, err := strconv.ParseFloat(raw, 64)
-	if err != nil {
-		return fmt.Errorf("%s: %w", key, err)
-	}
-	*dst = v
-	return nil
+func parseFloat(s string) (float64, error) {
+	return strconv.ParseFloat(s, 64)
 }
 
-func envDuration(key string, dst *time.Duration) error {
-	raw, ok := os.LookupEnv(key)
-	if !ok || raw == "" {
-		return nil
-	}
-	v, err := time.ParseDuration(raw)
-	if err != nil {
-		return fmt.Errorf("%s: %w", key, err)
-	}
-	*dst = v
-	return nil
-}
-
-func envLevel(key string, dst *slog.Level) error {
-	raw, ok := os.LookupEnv(key)
-	if !ok || raw == "" {
-		return nil
-	}
+func parseLevel(s string) (slog.Level, error) {
 	var level slog.Level
-	if err := level.UnmarshalText([]byte(raw)); err != nil {
-		return fmt.Errorf("%s: %w", key, err)
-	}
-	*dst = level
-	return nil
+	err := level.UnmarshalText([]byte(s))
+	return level, err
 }
