@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"database/sql/driver"
 	"encoding/json"
 	"time"
 
@@ -28,17 +27,6 @@ func NewEventID() (EventID, error) {
 
 func (id EventID) String() string { return uuid.UUID(id).String() }
 func (id EventID) IsZero() bool   { return uuid.UUID(id) == uuid.Nil }
-
-func (id EventID) Value() (driver.Value, error) { return uuid.UUID(id).Value() }
-
-func (id *EventID) Scan(src any) error {
-	var u uuid.UUID
-	if err := u.Scan(src); err != nil {
-		return err
-	}
-	*id = EventID(u)
-	return nil
-}
 
 type Event struct {
 	ID            EventID
