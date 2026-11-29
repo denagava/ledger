@@ -80,6 +80,22 @@ make smoke             # инварианты схемы силами БД
 ошибки маппятся в коды в [internal/grpcapi/errors.go](internal/grpcapi/errors.go);
 всё, чего нет в таблице, уходит клиенту как `Internal` без деталей и пишется в лог.
 
+У каждой клиентской ошибки есть машиночитаемая причина — `google.rpc.ErrorInfo`
+в `details`. Ветвиться нужно по `reason`, а не по тексту сообщения:
+
+```json
+{
+  "code": 9,
+  "message": "insufficient funds: 0198c2d1-.../RUB",
+  "details": [
+    { "@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "INSUFFICIENT_FUNDS", "domain": "ledger" }
+  ]
+}
+```
+
+Остаток на счёте в сообщение не попадает. Повтор с тем же ключом отдаёт отказ
+слово в слово, не пересчитывая его.
+
 `ListEntries` отдаёт страницы по убыванию `id` с непрозрачным курсором. Годится
 для истории, но **не как change feed**: `entries.id` выдаётся до `COMMIT`, так
 что строка с меньшим id может появиться позже уже прочитанной страницы.
