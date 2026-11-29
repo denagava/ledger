@@ -282,16 +282,17 @@ func TestCreateTransferRejects(t *testing.T) {
 
 func TestErrorMapping(t *testing.T) {
 	tests := []struct {
-		name string
-		err  error
-		code int
+		name   string
+		err    error
+		code   int
+		reason string
 	}{
-		{"insufficient funds", domain.ErrInsufficientFunds, http.StatusBadRequest},
-		{"currency not open", domain.ErrCurrencyNotOpen, http.StatusBadRequest},
-		{"key reused", domain.ErrIdempotencyKeyReused, http.StatusBadRequest},
-		{"account not found", domain.ErrAccountNotFound, http.StatusNotFound},
-		{"in flight", domain.ErrIdempotencyInFlight, http.StatusConflict},
-		{"duplicate", domain.ErrDuplicateTransaction, http.StatusConflict},
+		{"insufficient funds", domain.ErrInsufficientFunds, http.StatusBadRequest, "INSUFFICIENT_FUNDS"},
+		{"currency not open", domain.ErrCurrencyNotOpen, http.StatusBadRequest, "CURRENCY_NOT_OPEN"},
+		{"key reused", domain.ErrIdempotencyKeyReused, http.StatusBadRequest, "IDEMPOTENCY_KEY_REUSED"},
+		{"account not found", domain.ErrAccountNotFound, http.StatusNotFound, "ACCOUNT_NOT_FOUND"},
+		{"in flight", domain.ErrIdempotencyInFlight, http.StatusConflict, "IDEMPOTENCY_KEY_IN_FLIGHT"},
+		{"duplicate", domain.ErrDuplicateTransaction, http.StatusConflict, "DUPLICATE_TRANSACTION"},
 	}
 
 	body := transferBody(accountA, accountB, "10", "RUB")
@@ -308,7 +309,10 @@ func TestErrorMapping(t *testing.T) {
 				t.Fatalf("status: got %d, want %d: %s", code, tc.code, raw)
 			}
 			if !strings.Contains(raw, tc.err.Error()) {
-				t.Errorf("body %q does not carry the reason", raw)
+				t.Errorf("body %q does not carry the message", raw)
+			}
+			if !strings.Contains(raw, `"reason":"`+tc.reason+`"`) {
+				t.Errorf("body %q does not carry reason %s", raw, tc.reason)
 			}
 		})
 	}

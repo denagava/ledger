@@ -157,10 +157,10 @@ func (s *Server) fail(ctx context.Context, method string, err error) error {
 		return err
 	}
 
-	code, mapped := statusCode(err)
-	if !mapped {
+	mapping, ok := lookup(err)
+	if !ok {
 		s.log.ErrorContext(ctx, "unmapped error", "method", method, "error", err)
 		return status.Error(codes.Internal, "internal error")
 	}
-	return status.Error(code, err.Error())
+	return mapping.status(err)
 }

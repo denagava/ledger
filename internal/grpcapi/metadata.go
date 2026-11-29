@@ -2,7 +2,6 @@ package grpcapi
 
 import (
 	"context"
-	"net/http"
 	"strings"
 
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
@@ -31,8 +30,4 @@ func idempotencyKey(ctx context.Context) string {
 		}
 	}
 	return ""
-}
-
-func IdempotencyHeaderName() string {
-	return http.CanonicalHeaderKey(IdempotencyHeader)
 }
