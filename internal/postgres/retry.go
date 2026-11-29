@@ -42,6 +42,7 @@ func (s *Store) withRetry(ctx context.Context, op string, fn func(attempt int) e
 		}
 	}
 
+	s.conflicts.retried(op, s.cfg.MaxAttempts)
 	s.conflicts.exhausted(op)
 	return fmt.Errorf("%w: %s gave up after %d attempts: %v",
 		domain.ErrConflictRetriesExhausted, op, s.cfg.MaxAttempts, err)
