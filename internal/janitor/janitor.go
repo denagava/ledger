@@ -87,7 +87,10 @@ func (j *Janitor) Once(ctx context.Context) {
 	ran, err := j.store.WithAdvisoryLock(ctx, postgres.JanitorLockKey, j.sweep)
 	switch {
 	case err != nil:
-		j.log.Error("janitor pass failed", "error", err)
+		// a pass cut short by shutdown is not a failure
+		if ctx.Err() == nil {
+			j.log.Error("janitor pass failed", "error", err)
+		}
 	case !ran:
 		j.skips.Add(1)
 	default:

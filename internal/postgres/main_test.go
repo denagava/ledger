@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,20 +23,8 @@ import (
 var (
 	pool       *pgxpool.Pool
 	strategies = []postgres.Strategy{postgres.Locking, postgres.Serializable, postgres.Optimistic}
-	keySeq     atomic64
+	keySeq     atomic.Int64
 )
-
-type atomic64 struct {
-	mu sync.Mutex
-	n  int64
-}
-
-func (a *atomic64) next() int64 {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.n++
-	return a.n
-}
 
 func TestMain(m *testing.M) {
 	flag.Parse()
@@ -182,7 +170,7 @@ func transfer(s *postgres.Store, from, to domain.AccountID, amount domain.Money,
 
 func mustTransfer(t *testing.T, s *postgres.Store, from, to domain.AccountID, amount domain.Money) domain.TransferResult {
 	t.Helper()
-	res, err := transfer(s, from, to, amount, fmt.Sprintf("key-%d", keySeq.next()))
+	res, err := transfer(s, from, to, amount, fmt.Sprintf("key-%d", keySeq.Add(1)))
 	if err != nil {
 		t.Fatal(err)
 	}

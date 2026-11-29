@@ -6,13 +6,13 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 type TracingConfig struct {
@@ -39,7 +39,7 @@ func SetupTracing(ctx context.Context, cfg TracingConfig) (func(context.Context)
 	}
 
 	if cfg.Endpoint == "" {
-		otel.SetTracerProvider(trace.NewNoopTracerProvider())
+		otel.SetTracerProvider(noop.NewTracerProvider())
 		return func(context.Context) error { return nil }, nil
 	}
 
@@ -91,5 +91,3 @@ func TraceAttrs(ctx context.Context) []any {
 		"sampled", span.IsSampled(),
 	}
 }
-
-func StringAttr(key, value string) attribute.KeyValue { return attribute.String(key, value) }

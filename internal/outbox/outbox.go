@@ -2,7 +2,6 @@ package outbox
 
 import (
 	"context"
-	"errors"
 	"time"
 )
 
@@ -53,5 +52,3 @@ func (c Config) withDefaults() Config {
 	}
 	return c
 }
-
-var ErrPublisherClosed = errors.New("publisher is closed")

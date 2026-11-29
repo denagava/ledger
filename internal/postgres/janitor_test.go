@@ -2,8 +2,8 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
-	"sync"
 	"testing"
 	"time"
 
@@ -119,63 +119,38 @@ func TestJanitorSweepsAndPublishesTheReport(t *testing.T) {
 func TestAdvisoryLockLetsOnlyOnePassRun(t *testing.T) {
 	s := newStore(t, postgres.Locking)
 
-	var (
-		started = make(chan struct{})
-		release = make(chan struct{})
-		wg      sync.WaitGroup
-		mu      sync.Mutex
-		ran     int
-		skipped int
-	)
-
-	wg.Add(2)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	holder := make(chan error, 1)
 	go func() {
-		defer wg.Done()
 		ok, err := s.WithAdvisoryLock(context.Background(), postgres.JanitorLockKey, func(context.Context) error {
 			close(started)
 			<-release
 			return nil
 		})
-		if err != nil {
-			t.Error(err)
+		if err == nil && !ok {
+			err = errors.New("the first pass did not get the lock")
 		}
-		mu.Lock()
-		defer mu.Unlock()
-		if ok {
-			ran++
-		} else {
-			skipped++
-		}
+		holder <- err
 	}()
 
 	<-started
-	go func() {
-		defer wg.Done()
-		ok, err := s.WithAdvisoryLock(context.Background(), postgres.JanitorLockKey, func(context.Context) error {
-			return nil
-		})
-		if err != nil {
-			t.Error(err)
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		if ok {
-			ran++
-		} else {
-			skipped++
-		}
-	}()
-
-	time.Sleep(200 * time.Millisecond)
+	ok, err := s.WithAdvisoryLock(context.Background(), postgres.JanitorLockKey, func(context.Context) error {
+		return errors.New("ran while another pass held the lock")
+	})
 	close(release)
-	wg.Wait()
-
-	if ran != 1 || skipped != 1 {
-		t.Fatalf("ran %d, skipped %d, want 1 and 1", ran, skipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok {
+		t.Fatal("a second pass ran while the lock was held")
+	}
+	if err := <-holder; err != nil {
+		t.Fatal(err)
 	}
 
 	// the lock is released afterwards, so a later pass runs again
-	ok, err := s.WithAdvisoryLock(context.Background(), postgres.JanitorLockKey, func(context.Context) error { return nil })
+	ok, err = s.WithAdvisoryLock(context.Background(), postgres.JanitorLockKey, func(context.Context) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

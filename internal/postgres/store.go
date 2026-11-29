@@ -82,12 +82,12 @@ type conflictStats struct {
 	exhausts  atomic.Int64
 }
 
-func (c *conflictStats) retried(_ string, attempts int) {
+func (c *conflictStats) retried(attempts int) {
 	c.conflicts.Add(1)
 	c.retries.Add(int64(attempts - 1))
 }
 
-func (c *conflictStats) exhausted(_ string) { c.exhausts.Add(1) }
+func (c *conflictStats) exhausted() { c.exhausts.Add(1) }
 
 type Stats struct {
 	ConflictedOperations int64
