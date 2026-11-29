@@ -26,14 +26,6 @@ func (c Currency) Known() bool {
 	return ok
 }
 
-func KnownCurrencies() map[Currency]int32 {
-	out := make(map[Currency]int32, len(exponents))
-	for c, e := range exponents {
-		out[c] = e
-	}
-	return out
-}
-
 // Format renders minor units in major units: 1000 RUB -> "10.00", 1000 JPY -> "1000".
 // An unknown currency falls back to minor units.
 func (m Money) Format() string {

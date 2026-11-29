@@ -26,14 +26,6 @@ func NewEventID() (EventID, error) {
 	return EventID(id), nil
 }
 
-func ParseEventID(s string) (EventID, error) {
-	id, err := uuid.Parse(s)
-	if err != nil {
-		return EventID{}, err
-	}
-	return EventID(id), nil
-}
-
 func (id EventID) String() string { return uuid.UUID(id).String() }
 func (id EventID) IsZero() bool   { return uuid.UUID(id) == uuid.Nil }
 

@@ -45,11 +45,3 @@ func TestCurrencyExponent(t *testing.T) {
 		t.Error("lowercase must not be known")
 	}
 }
-
-func TestKnownCurrenciesIsACopy(t *testing.T) {
-	got := KnownCurrencies()
-	got["RUB"] = 99
-	if e, _ := Currency("RUB").Exponent(); e != 2 {
-		t.Fatalf("registry was mutated through the copy: RUB exponent is %d", e)
-	}
-}

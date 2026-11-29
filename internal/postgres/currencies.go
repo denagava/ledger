@@ -20,7 +20,6 @@ func CheckCurrencies(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	defer rows.Close()
 
-	known := domain.KnownCurrencies()
 	var problems []string
 
 	for rows.Next() {
@@ -31,7 +30,7 @@ func CheckCurrencies(ctx context.Context, pool *pgxpool.Pool) error {
 		if err := rows.Scan(&code, &exponent); err != nil {
 			return err
 		}
-		want, ok := known[domain.Currency(code)]
+		want, ok := domain.Currency(code).Exponent()
 		switch {
 		case !ok:
 			problems = append(problems, fmt.Sprintf("%s is in the database but unknown to the service", code))

@@ -1,8 +1,11 @@
 package domain
 
 import (
+	"bytes"
+	"cmp"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"time"
 )
 
@@ -144,26 +147,6 @@ func NewTransfer(id TransactionID, from, to AccountID, amount Money, ref string,
 	})
 }
 
-func NewDeposit(id TransactionID, funding, to AccountID, amount Money, ref string, at time.Time) (*Transaction, error) {
-	if funding == to {
-		return nil, ErrSameAccount
-	}
-	return NewTransaction(id, KindDeposit, ref, at, []Leg{
-		{AccountID: to, Direction: Debit, Amount: amount},
-		{AccountID: funding, Direction: Credit, Amount: amount},
-	})
-}
-
-func NewWithdrawal(id TransactionID, from, funding AccountID, amount Money, ref string, at time.Time) (*Transaction, error) {
-	if from == funding {
-		return nil, ErrSameAccount
-	}
-	return NewTransaction(id, KindWithdrawal, ref, at, []Leg{
-		{AccountID: funding, Direction: Debit, Amount: amount},
-		{AccountID: from, Direction: Credit, Amount: amount},
-	})
-}
-
 type target struct {
 	account  AccountID
 	currency Currency
@@ -191,7 +174,7 @@ func (t *Transaction) validate() error {
 		return ErrSingleTarget
 	}
 
-	for _, cur := range sortedCurrencies(sums) {
+	for _, cur := range slices.Sorted(maps.Keys(sums)) {
 		if sum := sums[cur]; !sum.IsZero() {
 			return fmt.Errorf("%w: %s", ErrNotBalanced, sum)
 		}
@@ -212,28 +195,11 @@ func (t *Transaction) Deltas() []Delta {
 		out = append(out, Delta{AccountID: k.account, Currency: k.currency, Amount: v})
 	}
 	// deterministic order keeps lock acquisition order stable across workers
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].AccountID != out[j].AccountID {
-			return out[i].AccountID.String() < out[j].AccountID.String()
-		}
-		return out[i].Currency < out[j].Currency
+	slices.SortFunc(out, func(a, b Delta) int {
+		return cmp.Or(
+			bytes.Compare(a.AccountID[:], b.AccountID[:]),
+			cmp.Compare(a.Currency, b.Currency),
+		)
 	})
-	return out
-}
-
-func (t *Transaction) Currencies() []Currency {
-	seen := make(map[Currency]Money, 1)
-	for _, e := range t.Entries {
-		seen[e.Amount.Currency] = Money{}
-	}
-	return sortedCurrencies(seen)
-}
-
-func sortedCurrencies(m map[Currency]Money) []Currency {
-	out := make([]Currency, 0, len(m))
-	for c := range m {
-		out = append(out, c)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
 }
