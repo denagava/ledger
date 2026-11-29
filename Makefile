@@ -17,7 +17,7 @@ COMPOSE := docker compose -f deploy/docker-compose.yml
 .PHONY: up down migrate-up migrate-down migrate-reset migrate-status psql \
         tools generate proto-lint \
         test test-short test-integration test-e2e \
-        run run-events run-traced projector topic smoke
+        run run-events run-traced projector topic smoke \n        images load
 
 up:
 	$(COMPOSE) up -d --wait
@@ -80,3 +80,9 @@ topic:
 
 smoke:
 	./scripts/smoke.sh
+
+images:
+	$(COMPOSE) --profile app build
+
+load:
+	./test/load/run.sh

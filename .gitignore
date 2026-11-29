@@ -8,3 +8,4 @@ coverage.out
 .env.local
 .idea/
 .vscode/
+/test/load/results/
