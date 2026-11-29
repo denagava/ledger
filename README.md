@@ -1,5 +1,9 @@
 # ledger
 
+[![ci](https://github.com/denagava/ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/denagava/ledger/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/denagava/ledger)](https://github.com/denagava/ledger/releases)
+![go](https://img.shields.io/github/go-mod/go-version/denagava/ledger)
+
 Сервис учёта денег на двойной записи.
 
 Баланс считается из проводок, деньги — `int64` в минорных единицах, инварианты
@@ -20,6 +24,24 @@
 - [x] интеграционные тесты на testcontainers
 - [x] наблюдаемость и CI
 - [x] нагрузочный тест
+
+## Образы
+
+Каждый тег `vX.Y.Z` собирает два образа для `linux/amd64` и `linux/arm64` и
+публикует их в GitHub Container Registry:
+
+```sh
+docker pull ghcr.io/denagava/ledgerd:1.0.0
+docker pull ghcr.io/denagava/ledger-projector:1.0.0
+```
+
+Миграции в образ не входят: схему накатывает `make migrate-up` (goose) до
+старта сервиса. Конфиг — переменные `LEDGER_*`, пример окружения — сервисы
+профиля `app` в [deploy/docker-compose.yml](deploy/docker-compose.yml):
+
+```sh
+docker compose -f deploy/docker-compose.yml --profile app up -d --build
+```
 
 ## Запуск
 
