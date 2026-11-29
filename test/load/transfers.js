@@ -84,6 +84,16 @@ function pick() {
   return [from, differentFrom(from), amount];
 }
 
+function reason(res) {
+  try {
+    const details = res.json('details') || [];
+    const info = details.find((d) => d['@type'] === 'type.googleapis.com/google.rpc.ErrorInfo');
+    return info ? info.reason : '';
+  } catch (e) {
+    return '';
+  }
+}
+
 function classify(res) {
   if (res.status === 200) {
     const body = res.json();
@@ -95,7 +105,7 @@ function classify(res) {
     }
     return body;
   }
-  if (res.status === 400 && String(res.body).includes('insufficient funds')) {
+  if (reason(res) === 'INSUFFICIENT_FUNDS') {
     insufficient.add(1);
   } else if (res.status === 409) {
     conflict.add(1);
@@ -110,7 +120,7 @@ function checkDuplicates(first, second) {
   if (!first || !second) {
     return;
   }
-  const sameTransaction = first.transaction.transactionId === second.transaction.transactionId;
+  const sameTransaction = first.transaction.transaction_id === second.transaction.transaction_id;
   if (!sameTransaction || first.replayed === second.replayed) {
     duplicateMismatch.add(1);
     console.error(`duplicate mismatch: ${JSON.stringify([first, second])}`);
